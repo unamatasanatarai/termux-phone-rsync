@@ -2,8 +2,9 @@
 
 # Pure Bash remote installer for rcp
 # Target: ~/.local/bin
+# Source: the latest GitHub release (tagged, tested by CI), verified against its SHA256SUMS.
 
-_url="https://raw.githubusercontent.com/unamatasanatarai/termux-phone-rsync/master/rcp"
+_base="https://github.com/unamatasanatarai/termux-phone-rsync/releases/latest/download"
 _target="${HOME}/.local/bin"
 
 if [[ ! -d "${_target}" ]]; then
@@ -14,10 +15,26 @@ if [[ ! -d "${_target}" ]]; then
 fi
 
 _tmp="${_target}/.rcp.tmp.$$"
+_sums="${_target}/.rcp.sums.$$"
+trap 'rm -f "${_tmp}" "${_sums}"' EXIT
 
-curl -fsSL "${_url}" -o "${_tmp}" || {
-    rm -f "${_tmp}"
+# macOS ships shasum, Linux and Termux ship sha256sum.
+if command -v sha256sum >/dev/null 2>&1; then
+    _hash_cmd=(sha256sum)
+elif command -v shasum >/dev/null 2>&1; then
+    _hash_cmd=(shasum -a 256)
+else
+    printf "Error: sha256sum or shasum is required to verify the download\n" >&2
+    exit 1
+fi
+
+curl -fsSL "${_base}/rcp" -o "${_tmp}" || {
     printf "Error: Failed to download rcp\n" >&2
+    exit 1
+}
+
+curl -fsSL "${_base}/SHA256SUMS" -o "${_sums}" || {
+    printf "Error: Failed to download SHA256SUMS\n" >&2
     exit 1
 }
 
@@ -25,19 +42,36 @@ curl -fsSL "${_url}" -o "${_tmp}" || {
 _first=""
 IFS= read -r _first <"${_tmp}"
 if [[ "${_first}" != "#!/usr/bin/env bash" ]]; then
-    rm -f "${_tmp}"
     printf "Error: Downloaded file is not the rcp script\n" >&2
     exit 1
 fi
 
+# Expected line format: "<sha256>  rcp"
+_want=""
+while read -r _h _name; do
+    [[ "${_name}" == "rcp" ]] && _want="${_h}"
+done <"${_sums}"
+if [[ ! "${_want}" =~ ^[0-9a-f]{64}$ ]]; then
+    printf "Error: SHA256SUMS has no valid entry for rcp\n" >&2
+    exit 1
+fi
+
+_got="$("${_hash_cmd[@]}" "${_tmp}")" || {
+    printf "Error: Failed to hash the download\n" >&2
+    exit 1
+}
+_got="${_got%% *}"
+if [[ "${_got}" != "${_want}" ]]; then
+    printf "Error: Checksum mismatch for rcp (expected %s, got %s)\n" "${_want}" "${_got}" >&2
+    exit 1
+fi
+
 chmod +x "${_tmp}" || {
-    rm -f "${_tmp}"
     printf "Error: Failed to set permissions on rcp\n" >&2
     exit 1
 }
 
 mv -f "${_tmp}" "${_target}/rcp" || {
-    rm -f "${_tmp}"
     printf "Error: Failed to install rcp\n" >&2
     exit 1
 }

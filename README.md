@@ -58,18 +58,18 @@ Built with Pure Bash parameter expansion and guarded `mkdir` checks to avoid unn
 
 ## Installation
 
-Install `rcp` directly to `~/.local/bin`:
+Install the latest release of `rcp` to `~/.local/bin`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/unamatasanatarai/termux-phone-rsync/master/install.sh | bash
+curl -fsSL https://github.com/unamatasanatarai/termux-phone-rsync/releases/latest/download/install.sh | bash
 ```
 
-Ensure `~/.local/bin` is in your `PATH` (the installer checks and prints the export line if it is missing). The installer refuses a download that is not the `rcp` script (for example a captive-portal page).
+Ensure `~/.local/bin` is in your `PATH` (the installer checks and prints the export line if it is missing).
 
-The installer always fetches the latest `master`. To review before running:
+The installer downloads `rcp` from the latest tagged release (which only exists if the test suite passed in CI), verifies it against the release's `SHA256SUMS` with `sha256sum` or `shasum`, and refuses anything that is not the `rcp` script (for example a captive-portal page). The checksum catches corrupted or truncated downloads; it cannot protect against a compromised GitHub account, because the checksum ships from the same place. To review before running:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/unamatasanatarai/termux-phone-rsync/master/install.sh -o install.sh
+curl -fsSL https://github.com/unamatasanatarai/termux-phone-rsync/releases/latest/download/install.sh -o install.sh
 less install.sh && bash install.sh
 ```
 
@@ -121,9 +121,21 @@ Run the local verification suite:
 ./test
 ```
 
-- **Automated test suite:** 1,072 assertions covering CLI validation, local directory and single-file syncs, spaces in paths, `--` flag passthrough, remote SSH port handling and file probing, exact source/destination arguments passed to `rsync`, error propagation, and remote installation. Runs under Bash 3.2 and 5.x.
+- **Automated test suite:** 1,132 assertions covering CLI validation, local directory and single-file syncs, spaces in paths, `--` flag passthrough, remote SSH port handling and file probing, exact source/destination arguments passed to `rsync`, error propagation, checksum-verified installation, and release-note generation. Runs under Bash 3.2 and 5.x.
 - **Sandboxed:** tests run in a temporary directory with mocked `ssh` first in `PATH`, so they never open a network connection or write into the repository.
 - **Formatting:** Formatted with `shfmt -ln bash -i 4 -w`.
+
+---
+
+## Releasing
+
+Push a version tag; GitHub Actions does the rest:
+
+```bash
+git tag v1.2.3 && git push origin v1.2.3
+```
+
+The [release workflow](.github/workflows/release.yml) rejects tags that are not `vMAJOR.MINOR.PATCH` (optionally `-rc.1` style, published as a pre-release), runs `./test`, builds release notes from commit subjects since the previous tag with [`.github/release-notes.sh`](.github/release-notes.sh) (`feat:` → Features, `fix:` → Fixes, everything else → Other), and publishes `rcp`, `install.sh` and `SHA256SUMS` as release assets. If any test fails, no release is created.
 
 ---
 
