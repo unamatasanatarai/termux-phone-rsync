@@ -1,71 +1,132 @@
-# Phone Backup Scripts
+# rcp
+
+**Sync files and directories over SSH or locally with one lightweight, Termux-ready command.**
+
+`rcp` wraps `rsync` in a minimal Pure Bash CLI built for fast, repeatable transfers between Android devices (via Termux) and workstations. It ships with resumable progress defaults, automatic directory creation, and zero-boilerplate remote SSH port handling—without hiding `rsync` when you need full control.
 
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Bash](https://img.shields.io/badge/language-Bash-4EAA25.svg)
 
-A high-performance, Pure Bash toolset designed to automate the backup of specific directories from an Android device (via Termux/SSH) to a local workstation. This project prioritizes execution efficiency and minimal process overhead using optimized shell scripting patterns.
+---
 
-## Features
+## Why rcp
 
-- **Performance-Optimized**: Optimized execution flow with minimal subshells and forks.
-- **Bulk Sync**: Automated backup of multiple predefined directories in a single command.
-- **Standalone Utility**: Includes a versatile sync tool for individual folder transfers.
-- **Dependency Validation**: Built-in checks to ensure required binaries are available.
-- **Automated Workflow**: Makefile-driven interface for easy execution and management.
+Raw `rsync` commands get repetitive fast when moving files between a workstation and a Termux SSH session: remembering archive and progress flags, specifying non-standard SSH ports like `8022`, creating missing local destination directories beforehand, and getting trailing slashes right for directories versus single files.
 
-## Tech Stack
+`rcp` handles those defaults automatically so everyday transfers take a single short command, while still letting you pass any native `rsync` flag straight through.
 
-- **Scripting**: Pure Bash (High-Performance Architecture)
-- **Sync Engine**: Rsync
-- **Transport**: SSH
-- **Automation**: GNU Make
+---
 
-## Project Structure
+## Key Capabilities
 
-- `phonesync`: The primary entry point for bulk backups.
-- `rcp`: A standalone utility for individual folder synchronization.
-- `Makefile`: Command-line interface for running and checking the project.
-- `LICENSE`: MIT License documentation.
+### Resumable, Progress-Aware Transfers by Default
+
+Every sync runs with `rsync -a --partial --progress`, preserving permissions and timestamps, keeping partial transfers resumable if a connection drops, and showing live progress out of the box.
+
+### Termux-Ready SSH Transport
+
+Remote paths (`user@host:path`) automatically configure `ssh -p 8022` for Termux's default SSH port, with `-p PORT` available whenever you need a different port—for either remote sources or remote destinations.
+
+### Smart Directory & Single-File Handling
+
+Pass a directory and `rcp` normalizes trailing slashes and creates missing local destination directories automatically. Pass a regular file and `rcp` detects it, creates its parent directory if needed, and copies the file cleanly without directory-slash surprises.
+
+For a remote source, `rcp` asks the remote side whether the path is a file with one quick `ssh test -f` call before syncing (skipped when the path ends in `/` or is the bare home `host:`). Without an SSH key you will be prompted for the password twice. A missing local source is an error, so a typo never leaves an empty destination directory behind.
+
+`host:` always means the remote home directory, as in `scp` and `rsync`; only an explicit `host:/` targets the remote root.
+
+### Full Rsync Passthrough
+
+Need `--dry-run`, `--delete`, or `--exclude` patterns? Append `--` followed by any `rsync` flags and `rcp` forwards them directly without restricting what `rsync` can do. Your flags are placed after the defaults, so they win—for example `-- -e "ssh -i ~/.ssh/phone"` replaces the built-in `ssh -p 8022` transport. Any extra argument that is not after `--` is rejected rather than silently treated as another source.
+
+### Minimal-Overhead Pure Bash
+
+Built with Pure Bash parameter expansion and guarded `mkdir` checks to avoid unnecessary subshells and external process forks, with explicit dependency validation and exit-code propagation.
+
+---
+
+## How It Works
+
+```text
+1. Provide a source and destination (local path or user@host:path)
+2. rcp detects file vs. directory mode and prepares any missing local directories
+3. Remote transfers attach ssh -p 8022 (or your -p PORT) automatically
+4. rsync executes with -a --partial --progress plus any flags after --
+```
+
+---
 
 ## Installation
 
-1. **Prerequisites**: Ensure `rsync` and `ssh` are installed on both the local machine and the remote Android device (e.g., via Termux).
-2. **Clone the repository**:
-   ```bash
-   git clone https://github.com/unamatasanatarai/termux-phone-rsync
-   cd backup-phone
-   ```
-3. **Verify Dependencies**:
-   ```bash
-   make check
-   ```
+Install `rcp` directly to `~/.local/bin`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/unamatasanatarai/termux-phone-rsync/master/install.sh | bash
+```
+
+Ensure `~/.local/bin` is in your `PATH` (the installer checks and prints the export line if it is missing). The installer refuses a download that is not the `rcp` script (for example a captive-portal page).
+
+The installer always fetches the latest `master`. To review before running:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/unamatasanatarai/termux-phone-rsync/master/install.sh -o install.sh
+less install.sh && bash install.sh
+```
+
+---
 
 ## Usage
 
-### Automated Backup
-To execute the full backup suite as defined in the configuration:
 ```bash
-make
+rcp [-p PORT] <from> <to> [-- RSYNC_ARGS...]
 ```
 
-### Manual Individual Sync
-Use the `rcp` utility to sync specific directories:
+### Examples
+
+Pull a folder from Termux over the default port (`8022`):
+
 ```bash
-./rcp [-p PORT] <from> <to>
-```
-*Example:*
-```bash
-./rcp -p 8022 u0_a275@192.168.1.196:~/photos ~/backups/photos
+rcp u0_a275@192.168.1.196:~/photos ~/backups/photos
 ```
 
-## Configuration
+Use a custom SSH port:
 
-### Sync Targets
-Backup locations are managed within the `_folders` associative array in `phonesync`. To modify sync targets, update the keys (remote paths) and values (local paths) in that file.
+```bash
+rcp -p 2222 user@server:/var/data ~/backups/data
+```
 
-### Connection Settings
-The default SSH port and remote credentials can be adjusted in both `phonesync` and `rcp` via the `_ssh_port` variable.
+Preview a sync or mirror with native `rsync` flags:
+
+```bash
+rcp ~/docs /mnt/backup/docs -- --dry-run
+rcp ~/docs /mnt/backup/docs -- --delete --exclude='*.tmp'
+```
+
+Transfer a single file to a remote host or local path:
+
+```bash
+rcp ~/notes.md u0_a275@192.168.1.196:~/notes.md
+rcp u0_a275@192.168.1.196:~/notes.md ~/backups/notes.md
+```
+
+`PORT` must be 1–65535 with no leading zeros.
+
+---
+
+## Testing & Quality
+
+Run the local verification suite:
+
+```bash
+./test
+```
+
+- **Automated test suite:** 1,072 assertions covering CLI validation, local directory and single-file syncs, spaces in paths, `--` flag passthrough, remote SSH port handling and file probing, exact source/destination arguments passed to `rsync`, error propagation, and remote installation. Runs under Bash 3.2 and 5.x.
+- **Sandboxed:** tests run in a temporary directory with mocked `ssh` first in `PATH`, so they never open a network connection or write into the repository.
+- **Formatting:** Formatted with `shfmt -ln bash -i 4 -w`.
+
+---
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT License — see [LICENSE](LICENSE) for details.

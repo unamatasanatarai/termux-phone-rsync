@@ -1,63 +1,53 @@
 #!/usr/bin/env bash
 
-# Pure Bash installer for bash-utils
+# Pure Bash remote installer for rcp
 # Target: ~/.local/bin
 
-__target="${HOME}/.local/bin"
+_url="https://raw.githubusercontent.com/unamatasanatarai/termux-phone-rsync/master/rcp"
+_target="${HOME}/.local/bin"
 
-# Resolve script directory without subshells or dirname
-__dir="${BASH_SOURCE[0]%/*}"
-[[ "$__dir" == "${BASH_SOURCE[0]}" ]] && __dir="."
-
-# Ensure target directory exists
-if [[ ! -d "$__target" ]]; then
-    mkdir -p "$__target"
-    if [[ $? -ne 0 ]]; then
-        printf "Error: Failed to create %s\n" "$__target" >&2
+if [[ ! -d "${_target}" ]]; then
+    mkdir -p "${_target}" || {
+        printf "Error: Failed to create %s\n" "${_target}" >&2
         exit 1
-    fi
+    }
 fi
 
-# Iterate files using globbing
-for __file in "${__dir}"/*; do
-    # Skip directories
-    [[ -d "$__file" ]] && continue
+_tmp="${_target}/.rcp.tmp.$$"
 
-    __name="${__file##*/}"
+curl -fsSL "${_url}" -o "${_tmp}" || {
+    rm -f "${_tmp}"
+    printf "Error: Failed to download rcp\n" >&2
+    exit 1
+}
 
-    # Only install specific scripts
-    case "$__name" in
-    "rcp" | "phonesync")
-        # Proceed to install
-        ;;
-    *)
-        # Skip all other files (Makefile, LICENSE, install.sh, etc.)
-        continue
-        ;;
-    esac
+# Reject anything that is not the script (e.g. a captive-portal or proxy HTML page served with 200).
+_first=""
+IFS= read -r _first <"${_tmp}"
+if [[ "${_first}" != "#!/usr/bin/env bash" ]]; then
+    rm -f "${_tmp}"
+    printf "Error: Downloaded file is not the rcp script\n" >&2
+    exit 1
+fi
 
-    # Copy and set permissions
-    cp "$__file" "$__target/"
-    if [[ $? -ne 0 ]]; then
-        printf "Error: Failed to copy %s\n" "$__name" >&2
-        exit 1
-    fi
+chmod +x "${_tmp}" || {
+    rm -f "${_tmp}"
+    printf "Error: Failed to set permissions on rcp\n" >&2
+    exit 1
+}
 
-    chmod +x "$__target/$__name"
-    if [[ $? -ne 0 ]]; then
-        printf "Error: Failed to set permissions on %s\n" "$__name" >&2
-        exit 1
-    fi
+mv -f "${_tmp}" "${_target}/rcp" || {
+    rm -f "${_tmp}"
+    printf "Error: Failed to install rcp\n" >&2
+    exit 1
+}
 
-    printf "Installed: %s\n" "$__name"
-done
+printf "Installed: rcp -> %s/rcp\n" "${_target}"
 
-# PATH check using glob match
-if [[ ":$PATH:" != *":$__target:"* ]]; then
-    printf "\nWARNING: %s is not in PATH\n" "$__target" >&2
+if [[ ":${PATH}:" != *":${_target}:"* ]]; then
+    printf "\nWARNING: %s is not in PATH\n" "${_target}" >&2
     printf "Add to your shell config:\n" >&2
-    printf "export PATH=\"\$HOME/.local/bin:\$PATH\"\n" >&2
-    exit 2
+    printf "export PATH=\"%s:\$PATH\"\n" "${_target}" >&2
 fi
 
 printf "\nInstallation complete\n"

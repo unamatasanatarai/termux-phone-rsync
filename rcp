@@ -3,52 +3,125 @@
 # Technical Justification:
 # 1. External 'rsync' is the core dependency and unavoidable.
 # 2. 'mkdir' is used only if the target directory does not exist to minimize forks.
-# 3. Version-aware progress flag is removed to eliminate the triple-fork pipeline.
-#    Standard --progress is used as a safe, cross-version fallback.
+# 3. Pure Bash parameter expansion handles path normalization.
+# 4. One 'ssh' probe is spent per remote source without a trailing slash, because
+#    file vs. directory cannot be known locally and guessing wrong creates a stray
+#    directory or copies into the wrong place.
 
 _ssh_port=8022
 
-# Parse options
-while getopts ":p:h" _opt; do
+_usage() {
+    printf "Usage: %s [-p PORT] <from> <to> [-- RSYNC_ARGS...]\n" "${0##*/}"
+}
+
+while getopts ":p:" _opt; do
     case "${_opt}" in
     p) _ssh_port="${OPTARG}" ;;
     *)
-        printf "Usage: %s [-p PORT] <from> <to>\n" "${0##*/}" >&2
+        _usage >&2
         exit 1
         ;;
     esac
 done
 shift $((OPTIND - 1))
 
-_from="$1"
-_target="$2"
-
-# Validate input
-if [[ -z "${_from}" || -z "${_target}" ]]; then
-    printf "Usage: %s [-p PORT] <from> <to>\n" "${0##*/}" >&2
+# Digits only, no leading zero (avoids octal parsing), at most 5 digits (avoids overflow).
+if [[ ! "${_ssh_port}" =~ ^[1-9][0-9]{0,4}$ ]] || ((10#${_ssh_port} > 65535)); then
+    printf "Error: Invalid port '%s'\n" "${_ssh_port}" >&2
     exit 1
 fi
 
-# Ensure target exists; guard to avoid fork if already present
-if [[ ! -d "${_target}" ]]; then
-    mkdir -p "${_target}" || {
-        printf "Error: Failed to create directory %s\n" "${_target}" >&2
+_from="$1"
+_target="$2"
+
+if [[ -z "${_from}" || -z "${_target}" ]]; then
+    _usage >&2
+    exit 1
+fi
+shift 2
+
+# Anything after <from> <to> must follow '--'; otherwise rsync would treat it as an extra source.
+if (($#)); then
+    if [[ "$1" != "--" ]]; then
+        _usage >&2
+        exit 1
+    fi
+    shift
+fi
+
+if ! command -v rsync >/dev/null 2>&1; then
+    printf "Error: rsync is not installed or not in PATH\n" >&2
+    exit 1
+fi
+
+# rsync treats a colon before the first slash as host:path.
+_from_remote=0
+_target_remote=0
+[[ "${_from%%/*}" == *:* ]] && _from_remote=1
+[[ "${_target%%/*}" == *:* ]] && _target_remote=1
+
+_is_file=0
+if ((_from_remote)); then
+    _r_host="${_from%%:*}"
+    _r_path="${_from#*:}"
+    # Empty path (home) and a trailing slash are directories by definition: no probe needed.
+    if [[ -n "${_r_path}" && "${_r_path}" != */ ]]; then
+        # Single-quote the path for the remote shell, keeping a leading '~/' expandable.
+        _r_prefix=""
+        if [[ "${_r_path}" == "~/"* ]]; then
+            _r_prefix="~/"
+            _r_path="${_r_path#\~/}"
+        fi
+        # Replacement held in a variable: bash 3.2 keeps literal backslashes in an inline one.
+        _sq="'\\''"
+        _r_quoted="'${_r_path//\'/${_sq}}'"
+        ssh -p "${_ssh_port}" -- "${_r_host}" "test -f ${_r_prefix}${_r_quoted}"
+        case $? in
+        0) _is_file=1 ;;
+        1) ;;
+        *)
+            printf "Error: Could not reach %s to inspect %s\n" "${_r_host}" "${_from}" >&2
+            exit 1
+            ;;
+        esac
+    fi
+elif [[ -f "${_from}" ]]; then
+    _is_file=1
+elif [[ ! -e "${_from}" ]]; then
+    printf "Error: Source not found: %s\n" "${_from}" >&2
+    exit 1
+fi
+
+if ((_is_file)); then
+    _src_arg="${_from}"
+    _dst_arg="${_target}"
+    _mk_dir="${_target%/*}"
+    [[ "${_target}" != */* ]] && _mk_dir="."
+    [[ -z "${_mk_dir}" ]] && _mk_dir="/"
+else
+    # 'host:' means the remote home; appending '/' would turn it into the remote root.
+    _src_arg="${_from%/}/"
+    [[ "${_from}" == *: ]] && _src_arg="${_from}./"
+    _dst_arg="${_target%/}/"
+    [[ "${_target}" == *: ]] && _dst_arg="${_target}./"
+    _mk_dir="${_target%/}"
+fi
+
+if ((! _target_remote)) && [[ ! -d "${_mk_dir}" ]]; then
+    mkdir -p -- "${_mk_dir}" || {
+        printf "Error: Failed to create directory %s\n" "${_mk_dir}" >&2
         exit 1
     }
 fi
 
-printf "Syncing: %s -> %s\n" "${_from}" "${_target}"
+printf "Syncing: %s -> %s\n" "${_src_arg}" "${_dst_arg}"
 
-# Base rsync arguments
 _args=(-a --partial --progress)
+((_from_remote || _target_remote)) && _args+=(-e "ssh -p ${_ssh_port}")
+# User flags go last so a user-supplied -e (or any other flag) overrides the defaults.
+_args+=("$@")
 
-# Add SSH configuration if remote source
-if [[ "${_from}" == *:* ]]; then
-    _args+=(-e "ssh -p ${_ssh_port}")
-fi
-
-# Run rsync
-rsync "${_args[@]}" "${_from}/" "${_target}/" || {
+rsync "${_args[@]}" -- "${_src_arg}" "${_dst_arg}" || {
     printf "Error: rsync failed for %s\n" "${_from}" >&2
     exit 1
 }

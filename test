@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+
+_dir="${0%/*}"
+[[ "${_dir}" == "$0" ]] && _dir="."
+
+exec "${_dir}/tests/test.sh" "$@"
