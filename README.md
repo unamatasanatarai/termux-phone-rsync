@@ -4,6 +4,7 @@
 
 `rcp` wraps `rsync` in a minimal Pure Bash CLI built for fast, repeatable transfers between Android devices (via Termux) and workstations. It ships with resumable progress defaults, automatic directory creation, and zero-boilerplate remote SSH port handling—without hiding `rsync` when you need full control.
 
+[![Latest release](https://img.shields.io/github/v/release/unamatasanatarai/termux-phone-rsync?sort=semver&display_name=tag)](https://github.com/unamatasanatarai/termux-phone-rsync/releases/latest)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Bash](https://img.shields.io/badge/language-Bash-4EAA25.svg)
 
@@ -66,11 +67,12 @@ curl -fsSL https://github.com/unamatasanatarai/termux-phone-rsync/releases/lates
 
 Ensure `~/.local/bin` is in your `PATH` (the installer checks and prints the export line if it is missing).
 
-The installer downloads `rcp` from the latest tagged release (which only exists if the test suite passed in CI), verifies it against the release's `SHA256SUMS` with `sha256sum` or `shasum`, and refuses anything that is not the `rcp` script (for example a captive-portal page). The checksum catches corrupted or truncated downloads; it cannot protect against a compromised GitHub account, because the checksum ships from the same place. To review before running:
+The installer downloads `rcp` from the latest tagged release (which only exists if the test suite passed in CI), verifies it against the release's `SHA256SUMS` with `sha256sum` or `shasum`, and refuses anything that is not the `rcp` script (for example a captive-portal page). The checksum catches corrupted or truncated downloads; it cannot protect against a compromised GitHub account, because the checksum ships from the same place. Nothing is left behind: the script streams straight into `bash`, and the installer deletes its own temporary download and checksum files on success and on every failure.
+
+To read the installer before running it, stream it into a pager instead (nothing is saved to disk), then run the install command above:
 
 ```bash
-curl -fsSL https://github.com/unamatasanatarai/termux-phone-rsync/releases/latest/download/install.sh -o install.sh
-less install.sh && bash install.sh
+curl -fsSL https://github.com/unamatasanatarai/termux-phone-rsync/releases/latest/download/install.sh | less
 ```
 
 ---
